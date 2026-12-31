@@ -4,7 +4,6 @@ namespace Database\Seeders;
 
 use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
-use Native\Desktop\Facades\Settings;
 
 class DatabaseSeeder extends Seeder
 {
@@ -17,11 +16,7 @@ class DatabaseSeeder extends Seeder
     {
         $this->call([
             WorldSeeder::class,
-            MusicSeeder::class,
-            DecorationsSeeder::class,
-            WeaponsSeeder::class,
+            GameDefinitionsSeeder::class,
         ]);
-
-        Settings::set('seeded', true);
     }
 }

@@ -1,0 +1,3 @@
+The title screen uses John Martin’s [Pandemonium](https://commons.wikimedia.org/wiki/File:John_Martin_Le_Pandemonium_Louvre.JPG) (1841, Louvre, public domain) and [Cinzel](https://github.com/google/fonts/tree/main/ofl/cinzel) by the Cinzel Project Authors (SIL Open Font License 1.1, included in OFL.txt).
+
+Loading uses John Martin’s [The Great Day of His Wrath](https://commons.wikimedia.org/wiki/File:MARTIN_John_Great_Day_of_His_Wrath.jpg). Chapter entry and pause use Arnold Böcklin’s [Isle of the Dead, third version](https://commons.wikimedia.org/wiki/File:Arnold_B%C3%B6cklin_-_Die_Toteninsel_III_(Alte_Nationalgalerie,_Berlin).jpg). Both paintings are public domain and bundled as WebP.
