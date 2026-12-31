@@ -3,7 +3,7 @@ import { onBeforeUnmount, onMounted, ref, watch, nextTick } from 'vue';
 const props = defineProps({
     grid: { type: Array, default: () => [] }, explored: { type: Set, default: () => new Set() },
     player: { type: Object, default: null }, revision: { type: Number, default: 0 },
-    markers: { type: Array, default: () => [] }, exit: Object, expanded: Boolean,
+    markers: { type: Array, default: () => [] }, exit: Object, expanded: Boolean, encounter: Boolean,
 });
 const canvas = ref(null);
 let resizeObserver = null;
@@ -57,7 +57,7 @@ onBeforeUnmount(() => resizeObserver?.disconnect());
     <aside class="dungeon-map" :class="{ expanded }" aria-label="Dungeon map">
         <div class="map-label"><span>{{ expanded ? 'CARTOGRAPHY' : 'THE DEEP' }}</span><span>{{ player?.floor === 0 ? 'GROUND' : `${player?.floor > 0 ? '+' : ''}${player?.floor ?? 0}m` }}</span></div>
         <canvas ref="canvas" />
-        <div v-if="expanded" class="map-legend"><span class="legend-player">▲ You</span><span class="legend-sigil">◆ Sigil</span><span class="legend-gate">◆ Gate</span><span>Tab to close</span></div>
+        <div v-if="expanded" class="map-legend"><span class="legend-player">▲ You</span><span class="legend-sigil">◆ {{ encounter ? 'Supplies' : 'Sigil' }}</span><span class="legend-gate">◆ Gate</span><span>Tab to close</span></div>
     </aside>
 </template>
 <style scoped>

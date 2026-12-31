@@ -6,13 +6,13 @@ const props = defineProps({
     kills: Number, enemyCount: Number, sigils: Number, requiredSigils: Number,
     elapsed: Number, message: String, prompt: String, damageFlash: Number,
     hitFlash: Number, pickupFlash: Number, muted: Boolean,
-    sensitivity: Number, hasStarted: Boolean,
+    sensitivity: Number, hasStarted: Boolean, encounter: Object, boss: Object,
 });
 const emit = defineEmits(['resume', 'restart', 'next', 'home', 'mute', 'sensitivity']);
 const overlay = computed(() => ['ready', 'paused', 'dead', 'complete'].includes(props.status));
 const finished = computed(() => props.status === 'complete' && !props.campaign?.nextLevelUrl);
-const title = computed(() => props.status === 'dead' ? 'Claimed by the dark' : finished.value ? 'The curse is broken' : props.status === 'complete' ? 'The seal is broken' : props.hasStarted ? 'Between worlds' : 'The Ruined Marches');
-const subtitle = computed(() => props.status === 'dead' ? 'The stones remember. Rise, and try again.' : finished.value ? 'The final gate stands open. Dawn returns to the Ashen Realms.' : props.status === 'complete' ? 'Another threshold crossed. The darkness retreats.' : `Recover the ${props.requiredSigils} sigils. Unseal the gate. Survive the descent.`);
+const title = computed(() => props.status === 'dead' ? 'Claimed by the dark' : finished.value ? 'The curse is broken' : props.status === 'complete' ? 'The seal is broken' : props.hasStarted ? 'Between worlds' : props.encounter?.title || 'The Ruined Marches');
+const subtitle = computed(() => props.status === 'dead' ? 'The stones remember. Rise, and try again.' : finished.value ? 'The final gate stands open. Dawn returns to the Ashen Realms.' : props.status === 'complete' ? 'Another threshold crossed. The darkness retreats.' : props.encounter ? 'The last oathkeeper waits beyond the final threshold.' : `Recover the ${props.requiredSigils} sigils. Unseal the gate. Survive the descent.`);
 const selectedWeapon = computed(() => props.weapon?.weapons?.find((entry) => entry.id === props.weapon?.id) || props.weapon || {});
 const infiniteWeapon = computed(() => Number(selectedWeapon.value.cost ?? 0) === 0);
 </script>
@@ -31,8 +31,9 @@ const infiniteWeapon = computed(() => Number(selectedWeapon.value.cost ?? 0) ===
                 <div class="armor-reading"><span>◇</span> {{ armor }} <small>ARMOR</small></div>
             </div>
             <div class="sigil-block">
-                <div class="sigil-row"><span v-for="n in requiredSigils" :key="n" class="sigil-gem" :class="{ collected: n <= sigils }">◆</span></div>
-                <p>{{ sigils === requiredSigils ? 'GATE UNSEALED' : `${sigils} / ${requiredSigils} SIGILS` }}</p>
+                <div v-if="encounter" class="sigil-row"><span class="sigil-gem" :class="{ collected: boss?.state === 'defeated' }">◇</span></div>
+                <div v-else class="sigil-row"><span v-for="n in requiredSigils" :key="n" class="sigil-gem" :class="{ collected: n <= sigils }">◆</span></div>
+                <p>{{ encounter ? boss?.state === 'defeated' ? 'DAWN GATE OPEN' : 'DEFEAT THE WARDEN' : sigils === requiredSigils ? 'GATE UNSEALED' : `${sigils} / ${requiredSigils} SIGILS` }}</p>
             </div>
             <div class="weapon-block">
                 <div class="weapon-reading"><span>{{ weapon?.name || 'Unknown relic' }}</span><strong>{{ infiniteWeapon ? '∞' : weapon?.mana ?? 0 }}<small>{{ infiniteWeapon ? 'AETHER' : 'MANA' }}</small></strong></div>
@@ -45,15 +46,15 @@ const infiniteWeapon = computed(() => Number(selectedWeapon.value.cost ?? 0) ===
             <p class="eyebrow">{{ status === 'dead' ? 'Your journey is not over' : status === 'complete' ? (finished ? 'Campaign complete' : `Chapter ${campaign?.levelNumber} complete`) : `Chapter ${campaign?.levelNumber || 1} / ${campaign?.totalLevels || 4}` }}</p>
             <h2 id="overlay-title">{{ title }}</h2>
             <p class="overlay-subtitle">{{ subtitle }}</p>
-            <div v-if="status === 'complete' || status === 'dead'" class="results-row"><div><strong>{{ kills }} / {{ enemyCount }}</strong><span>ENEMIES SLAIN</span></div><div><strong>{{ sigils }} / {{ requiredSigils }}</strong><span>SIGILS RECOVERED</span></div><div><strong>{{ formatTime(elapsed) }}</strong><span>TIME IN THE DEEP</span></div></div>
+            <div v-if="status === 'complete' || status === 'dead'" class="results-row"><div><strong>{{ kills }} / {{ enemyCount }}</strong><span>ENEMIES SLAIN</span></div><div v-if="!encounter"><strong>{{ sigils }} / {{ requiredSigils }}</strong><span>SIGILS RECOVERED</span></div><div v-else><strong>{{ boss?.phase === 2 ? 'II' : 'I' }}</strong><span>PHASE REACHED</span></div><div><strong>{{ formatTime(elapsed) }}</strong><span>TIME IN THE DEEP</span></div></div>
             <div v-else class="controls-grid"><div><kbd>W A S D</kbd><span>Move</span></div><div><kbd>MOUSE</kbd><span>Look / fire</span></div><div><kbd>1 2 3 / SCROLL</kbd><span>Weapons</span></div><div><kbd>E</kbd><span>Enter portal</span></div><div><kbd>TAB</kbd><span>Dungeon map</span></div></div>
-            <button v-if="status === 'ready' || status === 'paused'" class="game-button primary" @click="emit('resume')">{{ hasStarted ? 'Return to the dungeon' : 'Enter the dungeon' }} <span>→</span></button>
+            <button v-if="status === 'ready' || status === 'paused'" class="game-button primary" @click="emit('resume')">{{ hasStarted ? 'Return to the dungeon' : encounter ? 'Enter the sanctum' : 'Enter the dungeon' }} <span>→</span></button>
             <button v-else-if="status === 'dead'" class="game-button primary" @click="emit('restart')">Rise again <span>↻</span></button>
             <button v-else-if="!finished" class="game-button primary" @click="emit('next')">Descend to chapter {{ (campaign?.levelNumber || 1) + 1 }} <span>→</span></button>
             <button v-else class="game-button primary" @click="emit('home')">Return to the surface <span>→</span></button>
             <div v-if="status === 'ready' || status === 'paused'" class="game-settings"><button :aria-pressed="!muted" @click="emit('mute')">Sound <strong>{{ muted ? 'OFF' : 'ON' }}</strong></button><label>Mouse sensitivity <input aria-label="Mouse sensitivity" type="range" min="0.04" max="0.28" step="0.01" :value="sensitivity" @input="emit('sensitivity', Number($event.target.value))" /></label></div>
             <div class="overlay-links"><button v-if="hasStarted && status === 'paused'" @click="emit('restart')">Restart chapter</button><button v-if="!finished" @click="emit('home')">Main menu</button></div>
-            <p v-if="status === 'ready' || status === 'paused'" class="checkpoint-note">Progress saves at the start of each chapter. Your wand never runs dry.</p>
+            <p v-if="!encounter && (status === 'ready' || status === 'paused')" class="checkpoint-note">Progress saves at the start of each chapter. Your wand never runs dry.</p>
         </div>
     </section>
 </template>

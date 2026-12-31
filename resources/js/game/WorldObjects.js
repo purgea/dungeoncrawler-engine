@@ -198,6 +198,7 @@ export class WorldObjects {
             this.runes.push(rune);
         }
         this.portal = { ...data, root, position };
+        if (this.layout.encounter?.id === 'ashen-warden') root.setLocalScale(2.3, 2.3, 1);
     }
     openPortal() {
         if (this.portalOpen) return;

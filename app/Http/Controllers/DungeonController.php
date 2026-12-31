@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\WorldStageLevel;
 use App\Services\Dungeon\DungeonGenerator;
 use App\Services\Dungeon\SeededRandom;
+use App\Services\Dungeon\WardenArena;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
 use Inertia\Inertia;
@@ -56,13 +57,13 @@ class DungeonController extends Controller
         $seed = (int) (hexdec(substr(hash('sha256', $runSeed.':'.$level->slug), 0, 8)) % SeededRandom::MAX_SEED) + 1;
         $levelUrl = fn (WorldStageLevel $candidate): string => route('game', ['level' => $candidate->slug, 'seed' => $runSeed], false);
 
+        // Existing installations and saves get the finale without reseeding.
+        $dungeon = $level->slug === '1-4' && $stage->slug === 'the-ruined-marches'
+            ? (new WardenArena)->generate($seed, $stage->lighting, $definitions)
+            : $generator->generate($level->data, $seed, $stage->lighting, $definitions);
+
         return Inertia::render('Game', [
-            'dungeon' => $generator->generate(
-                $level->data,
-                $seed,
-                $stage->lighting,
-                $definitions,
-            ),
+            'dungeon' => $dungeon,
             'campaign' => [
                 'levelId' => $level->id,
                 'levelSlug' => $level->slug,

@@ -8,6 +8,8 @@ import Minimap from './Minimap.vue';
 import Player from './Player.vue';
 import Weapon from './Weapon.vue';
 import GameHud from './GameHud.vue';
+import BossHud from './BossHud.vue';
+import { WardenScene } from '../game/WardenScene.js';
 import { colorFromRgb, fogTypeFromName } from '../lighting';
 import { WorldObjects } from '../game/WorldObjects.js';
 import { GameAudio } from '../game/Audio.js';
@@ -34,10 +36,12 @@ const playerHealth = ref(100), playerArmor = ref(0), weaponState = ref({
 const status = ref('loading'), hasStarted = ref(false), elapsed = ref(0), kills = ref(0), sigils = ref(0), mapOpen = ref(false);
 const message = ref(''), prompt = ref(''), damageFlash = ref(0), pickupFlash = ref(0), hitFlash = ref(0);
 const settings = ref(readSettings());
+const bossState = shallowRef(null);
 const exploredTiles = new Set();
 const audio = new GameAudio();
 let collisionGrid = [], resizeObserver = null, leftMouseHeld = false, world = null, disposed = false;
 let messageTimer = 0, hudTimer = 0, playTime = 0;
+let boss = null;
 const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve));
 
 function notify(text, duration = 3) { message.value = text; messageTimer = duration; }
@@ -114,6 +118,10 @@ function onDeath() {
 }
 function completeLevel() {
     if (status.value !== 'playing' || !world?.nearPortal(playerComponent.value.getCamera())) return;
+    if (boss && boss.snapshot().state !== 'defeated') {
+        notify('The Warden holds the dawn gate. Break his oath to open it.');
+        return;
+    }
     if (sigils.value < props.dungeon.requiredSigils) {
         notify(`The gate requires ${props.dungeon.requiredSigils - sigils.value} more sigil${props.dungeon.requiredSigils - sigils.value === 1 ? '' : 's'}.`);
         return;
@@ -161,6 +169,19 @@ function onEnemyKill() {
 }
 function onHit() { hitFlash.value = 0.18; audio.play('hit'); }
 function onDamage() { damageFlash.value = 0.9; audio.play('hurt'); }
+function onBossEvent(event) {
+    if (event.type === 'damage') playerComponent.value?.takeDamage(event.amount);
+    if (event.type === 'warning') audio.play('boss-warning');
+    if (event.type === 'impact') audio.play('boss-impact');
+    if (event.type === 'start') audio.play('boss-awaken');
+    if (event.type === 'state' && event.state === 'transition') audio.play('boss-awaken');
+    if (event.type === 'defeated') {
+        onEnemyKill();
+        world.openPortal();
+        audio.play('portal');
+        notify('The Ashen Warden has fallen. Enter the dawn gate.', 6);
+    }
+}
 function toggleMute() {
     settings.value.muted = !settings.value.muted;
     audio.muted = settings.value.muted;
@@ -200,6 +221,8 @@ function updateWorld(rawDt) {
     dungeonRenderer.value.updateLighting(dt);
     weaponComponent.value.setMoving(playerComponent.value.isMoving());
     if (leftMouseHeld) weaponComponent.value.fire(camera);
+    boss?.update(dt, camera);
+    if (status.value !== 'playing') return;
     world.update(dt, camera, {
         onPickup,
         onTrap: trap => { playerComponent.value.takeDamage(trap.damage || 0); },
@@ -210,12 +233,17 @@ function updateWorld(rawDt) {
     hitFlash.value = Math.max(0, hitFlash.value - dt);
     messageTimer -= dt;
     if (messageTimer <= 0) message.value = '';
-    prompt.value = world.nearPortal(camera) ? sigils.value >= props.dungeon.requiredSigils ? 'Enter the unsealed gate' : `${props.dungeon.requiredSigils - sigils.value} more sigils needed` : '';
+    prompt.value = '';
+    if (world.nearPortal(camera)) {
+        if (boss) prompt.value = boss.snapshot().state === 'defeated' ? 'Enter the dawn gate' : 'Defeat the Ashen Warden to open the gate';
+        else prompt.value = sigils.value >= props.dungeon.requiredSigils ? 'Enter the unsealed gate' : `${props.dungeon.requiredSigils - sigils.value} more sigils needed`;
+    }
     hudTimer -= dt;
     if (hudTimer <= 0) {
         elapsed.value = Math.floor(playTime);
         revealAroundPlayer();
         markers.value = world.markers();
+        bossState.value = boss?.snapshot() ?? null;
         hudTimer = 0.1;
     }
 }
@@ -259,13 +287,18 @@ async function start() {
     await nextFrame();
     if (disposed) return;
     const renderer = dungeonRenderer.value;
-    const material = renderer.createMaterial(renderer.createDungeonTexture(instance));
-    const stoneMaterial = await renderer.loadStoneMaterial(instance);
-    if (disposed) return;
     collisionGrid = layout.grid;
     minimapGrid.value = layout.grid;
     loaderComponent.value.setMessage('Carving the halls…');
-    await renderer.buildDungeon(instance, layout.grid, material, stoneMaterial, layout.decorations || []);
+    const stoneMaterial = await renderer.loadStoneMaterial(instance);
+    if (disposed) { stoneMaterial.destroy(); return; }
+    if (layout.encounter?.id === 'ashen-warden') {
+        boss = new WardenScene(instance, layout, stoneMaterial, { onEvent: onBossEvent, onHit });
+        bossState.value = boss.snapshot();
+    } else {
+        const material = renderer.createMaterial(renderer.createDungeonTexture(instance));
+        await renderer.buildDungeon(instance, layout.grid, material, stoneMaterial, layout.decorations || []);
+    }
     if (disposed) return;
     const config = { grid: collisionGrid, width: layout.width, height: layout.height, tileSize: layout.tileSize, wallHeight: layout.wallHeight, lighting, definitions: layout.definitions || {} };
     const spawn = renderer.worldPosition(layout.spawn.x, layout.spawn.y, layout.spawn.floor);
@@ -274,18 +307,25 @@ async function start() {
     playerComponent.value.setSensitivity(settings.value.sensitivity);
     dungeonRenderer.value.updateLighting(0);
     loaderComponent.value.setMessage('Summoning the restless…');
-    enemyComponent.value.setupEnemies(instance, playerComponent.value, layout.enemies || [], config);
-    playerComponent.value.setEnemySystem(enemyComponent.value);
+    if (!boss) enemyComponent.value.setupEnemies(instance, playerComponent.value, layout.enemies || [], config);
+    playerComponent.value.setEnemySystem(boss || enemyComponent.value);
     const manaLimit = layout.definitions?.rule?.find((definition) => definition.id === 'gate')?.max_mana;
     const weaponDefinitions = (layout.definitions?.weapon || []).filter((definition) => definition.path_url);
     await weaponComponent.value.setupWeapon(instance, playerComponent.value.getCamera(), toRaw(weaponDefinitions), lighting, { definitions: layout.definitions?.weapon || [], maxMana: manaLimit });
     if (disposed) return;
     weaponComponent.value.setCollisionGrid(collisionGrid, layout.width, layout.height, layout.tileSize, layout.wallHeight);
-    weaponComponent.value.setEnemySystem(enemyComponent.value);
+    weaponComponent.value.setEnemySystem(boss || enemyComponent.value);
     if (props.initialState.weapon) weaponComponent.value.restoreState(toRaw(props.initialState.weapon));
     weaponState.value = weaponComponent.value.getState();
     world = new WorldObjects(instance, layout);
     markers.value = world.markers();
+    if (boss) {
+        // The single open arena is visible from its entrance. Its map identifies
+        // supplies immediately instead of requiring a room-by-room survey.
+        collisionGrid.forEach((row, y) => row.forEach((cell, x) => {
+            if (cell?.walkable) exploredTiles.add(`${cell.floor}:${x}:${y}`);
+        }));
+    }
     revealAroundPlayer(true);
     dungeonRenderer.value.updateDecorations(playerComponent.value.getRotation().yaw);
     audio.muted = settings.value.muted;
@@ -311,6 +351,8 @@ function cleanup() {
     app.value?.off('update', updateWorld);
     weaponComponent.value?.cleanup?.();
     enemyComponent.value?.cleanup?.();
+    boss?.dispose();
+    boss = null;
     world?.dispose();
     playerComponent.value?.dispose?.();
     audio.dispose();
@@ -336,8 +378,9 @@ defineExpose({ cleanup });
         <Enemy ref="enemyComponent" @kill="onEnemyKill" @hit="onHit" />
         <Weapon ref="weaponComponent" @state-change="weaponState = $event" @shot="audio.play($event.id)" @empty="audio.play('empty'); notify('Mana depleted. Aether Wand equipped.', 2)" />
         <DungeonRenderer ref="dungeonRenderer" :layout="dungeon" />
-        <Minimap v-if="status === 'playing'" :grid="minimapGrid" :explored="exploredTiles" :player="minimapPlayer" :revision="minimapRevision" :markers="markers" :exit="dungeon.exit" :expanded="mapOpen" />
-        <GameHud :status="status" :campaign="campaign" :health="playerHealth" :armor="playerArmor" :weapon="weaponState" :kills="kills" :enemy-count="dungeon.enemies?.length || 0" :sigils="sigils" :required-sigils="dungeon.requiredSigils" :elapsed="elapsed" :message="message" :prompt="prompt" :damage-flash="damageFlash" :pickup-flash="pickupFlash" :hit-flash="hitFlash" :muted="settings.muted" :sensitivity="settings.sensitivity" :has-started="hasStarted" @resume="resume" @restart="emit('restart')" @next="emit('next')" @home="emit('home')" @mute="toggleMute" @sensitivity="setSensitivity" />
+        <Minimap v-if="status === 'playing' && (!bossState || mapOpen)" :grid="minimapGrid" :explored="exploredTiles" :player="minimapPlayer" :revision="minimapRevision" :markers="markers" :exit="dungeon.exit" :expanded="mapOpen" :encounter="Boolean(bossState)" />
+        <GameHud :status="status" :campaign="campaign" :encounter="dungeon.encounter" :boss="bossState" :health="playerHealth" :armor="playerArmor" :weapon="weaponState" :kills="kills" :enemy-count="dungeon.encounter ? 1 : dungeon.enemies?.length || 0" :sigils="sigils" :required-sigils="dungeon.requiredSigils" :elapsed="elapsed" :message="message" :prompt="prompt" :damage-flash="damageFlash" :pickup-flash="pickupFlash" :hit-flash="hitFlash" :muted="settings.muted" :sensitivity="settings.sensitivity" :has-started="hasStarted" @resume="resume" @restart="emit('restart')" @next="emit('next')" @home="emit('home')" @mute="toggleMute" @sensitivity="setSensitivity" />
+        <BossHud v-if="bossState && status === 'playing'" :boss="bossState" :encounter="dungeon.encounter" />
         <Loader ref="loaderComponent" />
     </div>
 </template>

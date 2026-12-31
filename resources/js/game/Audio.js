@@ -18,6 +18,9 @@ export class GameAudio {
             pickup: [440, 880, 0.18, 'sine', 0.06], sigil: [330, 990, 0.65, 'sine', 0.07],
             empty: [70, 60, 0.05, 'square', 0.02], portal: [180, 720, 1.1, 'sine', 0.08],
             warning: [280, 220, 0.14, 'triangle', 0.025],
+            'boss-warning': [165, 440, 0.55, 'triangle', 0.055],
+            'boss-impact': [85, 28, 0.45, 'sawtooth', 0.04],
+            'boss-awaken': [55, 110, 1.8, 'triangle', 0.065],
         };
         const [from, to, duration, type, volume] = notes[kind] || notes.pickup;
         const oscillator = ctx.createOscillator();
