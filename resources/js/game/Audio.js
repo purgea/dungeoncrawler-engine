@@ -1,6 +1,6 @@
 /** Small synthesized effects keep combat readable without extra asset downloads. */
 export class GameAudio {
-    constructor() { this.context = null; this.muted = false; }
+    constructor() { this.context = null; this.volume = 1; }
     static SFX_GAIN = 2;
     unlock() {
         const AudioContext = window.AudioContext || window.webkitAudioContext;
@@ -10,7 +10,7 @@ export class GameAudio {
     }
     play(kind) {
         const ctx = this.context;
-        if (!ctx || this.muted || ctx.state !== 'running') return;
+        if (!ctx || !this.volume || ctx.state !== 'running') return;
         const notes = {
             wand: [640, 180, 0.12, 'triangle', 0.035], crossbow: [190, 45, 0.16, 'sawtooth', 0.025],
             emberstaff: [95, 35, 0.32, 'sawtooth', 0.035], hit: [130, 60, 0.07, 'square', 0.02],
@@ -28,8 +28,8 @@ export class GameAudio {
         oscillator.type = type;
         oscillator.frequency.setValueAtTime(from, ctx.currentTime);
         oscillator.frequency.exponentialRampToValueAtTime(to, ctx.currentTime + duration);
-        gain.gain.setValueAtTime(volume * GameAudio.SFX_GAIN, ctx.currentTime);
-        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + duration);
+        gain.gain.setValueAtTime(volume * GameAudio.SFX_GAIN * this.volume, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001 * this.volume, ctx.currentTime + duration);
         oscillator.connect(gain).connect(ctx.destination);
         oscillator.start();
         oscillator.stop(ctx.currentTime + duration);

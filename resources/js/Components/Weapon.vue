@@ -1,4 +1,5 @@
 <script setup>
+import { settings } from '../game/Preferences.js';
 import { onBeforeUnmount } from 'vue';
 import * as pc from 'playcanvas';
 import { Arsenal } from '../game/Weapons.js';
@@ -289,7 +290,7 @@ function applySelection() {
 }
 
 function poseWeapon(dt) {
-    movementBlend += ((moving ? 1 : 0) - movementBlend) * Math.min(dt * 12, 1);
+    movementBlend += ((moving && settings.value.bob ? 1 : 0) - movementBlend) * Math.min(dt * 12, 1);
     if (moving) bobTime += dt * 9;
     recoil = Math.max(0, recoil - dt * 6);
     switchDip = Math.max(0, switchDip - dt * 1.8);
@@ -302,7 +303,7 @@ function poseWeapon(dt) {
     );
     weapon.setLocalEulerAngles(90, 0, Math.sin(bobTime) * movementBlend * 0.5 + recoil * (crossbow ? 0 : -2));
     flashTime = Math.max(0, flashTime - dt);
-    flash.enabled = flashTime > 0;
+    flash.enabled = settings.value.flashes && flashTime > 0;
     if (flash.enabled) {
         const definition = arsenal.weapon;
         const size = (definition.id === 'emberstaff' ? 0.4 : 0.25) * (0.4 + flashTime / 0.09);

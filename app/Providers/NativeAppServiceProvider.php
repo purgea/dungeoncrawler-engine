@@ -5,6 +5,7 @@ namespace App\Providers;
 use App\Models\WorldStageLevel;
 use Illuminate\Support\Facades\Artisan;
 use Native\Desktop\Contracts\ProvidesPhpIni;
+use Native\Desktop\Facades\Menu;
 use Native\Desktop\Facades\Settings;
 use Native\Desktop\Facades\Window;
 
@@ -24,7 +25,13 @@ class NativeAppServiceProvider implements ProvidesPhpIni
             Settings::set('seeded', true);
         }
 
-        Window::open()->maximized()
+        // Clear the default application menu so Alt has no entries to reveal.
+        Menu::create();
+
+        $fullscreen = (Settings::get('gamePreferences', [])['fullscreen'] ?? false) === true;
+        Window::open()->width(1280)->height(720)
+            ->fullscreen($fullscreen)
+            ->hideMenu()
             ->webPreferences([
                 'devTools' => true,
                 'webSecurity' => false,

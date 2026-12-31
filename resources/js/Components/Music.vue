@@ -1,9 +1,12 @@
 <script setup>
+import { settings } from '../game/Preferences.js';
+import { channelGain } from '../game/RunState.js';
 import { onBeforeUnmount, watch } from 'vue';
-const props = defineProps({ musicDefinitions: { type: Array, default: () => [] }, active: Boolean, muted: Boolean });
+const props = defineProps({ musicDefinitions: { type: Array, default: () => [] }, active: Boolean });
 let soundtrack = null;
 function sync() {
-    if (!props.active || props.muted) { soundtrack?.pause(); return; }
+    const gain = channelGain(settings.value, 'music');
+    if (!props.active || !gain) { soundtrack?.pause(); return; }
     if (!soundtrack) {
         const choices = props.musicDefinitions.filter((entry) => entry.path_url);
         const definition = choices[Math.floor(Math.random() * choices.length)];
@@ -13,9 +16,10 @@ function sync() {
         soundtrack.preload = 'auto';
     }
     // Browsers may withhold autoplay; retry on the next deliberate resume.
+    soundtrack.volume = gain;
     soundtrack.play().catch(() => {});
 }
-watch(() => [props.active, props.muted, props.musicDefinitions], sync, { deep: true, immediate: true });
+watch(() => [props.active, settings.value, props.musicDefinitions], sync, { deep: true, immediate: true });
 onBeforeUnmount(() => { soundtrack?.pause(); if (soundtrack) soundtrack.src = ''; soundtrack = null; });
 </script>
 <template><div hidden /></template>

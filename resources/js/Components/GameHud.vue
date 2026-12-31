@@ -1,15 +1,15 @@
 <script setup>
+import { settings } from '../game/Preferences.js';
 import PauseMenu from './PauseMenu.vue';
 import { computed } from 'vue';
-import { formatTime } from '../game/RunState.js';
+import { formatTime, keyLabel } from '../game/RunState.js';
 const props = defineProps({
     status: String, campaign: Object, health: Number, armor: Number, weapon: Object,
     kills: Number, enemyCount: Number, sigils: Number, requiredSigils: Number,
     elapsed: Number, message: String, prompt: String, damageFlash: Number,
-    hitFlash: Number, pickupFlash: Number, muted: Boolean,
-    sensitivity: Number, encounter: Object, boss: Object,
+    hitFlash: Number, pickupFlash: Number, encounter: Object, boss: Object,
 });
-const emit = defineEmits(['resume', 'restart', 'next', 'home', 'mute', 'sensitivity']);
+const emit = defineEmits(['resume', 'restart', 'next', 'home']);
 const overlay = computed(() => ['dead', 'complete'].includes(props.status));
 const finished = computed(() => props.status === 'complete' && !props.campaign?.nextLevelUrl);
 const title = computed(() => props.status === 'dead' ? 'Claimed by the dark' : finished.value ? 'The curse is broken' : 'The seal is broken');
@@ -21,16 +21,17 @@ const infiniteWeapon = computed(() => Number(selectedWeapon.value.cost ?? 0) ===
 <template>
     <PauseMenu v-if="status === 'ready' || status === 'paused'" :paused="status === 'paused'"
         :campaign="campaign" :encounter="encounter" :required-sigils="requiredSigils"
-        :muted="muted" :sensitivity="sensitivity" @resume="emit('resume')" @restart="emit('restart')"
-        @home="emit('home')" @mute="emit('mute')" @sensitivity="emit('sensitivity', $event)" />
+        @resume="emit('resume')" @restart="emit('restart')"
+        @home="emit('home')" />
     <div v-else-if="status !== 'loading'" class="game-hud" :class="{ 'low-health': health <= 25 }">
-        <div class="screen-vignette" />
-        <div class="damage-veil" :style="{ opacity: damageFlash }" />
-        <div class="pickup-veil" :style="{ opacity: pickupFlash }" />
-        <div v-if="status === 'playing'" class="crosshair" :class="{ 'crosshair-hit': hitFlash > 0 }"><i /><i /><i /><i /><b /></div>
+        <div v-if="settings.timer && status === 'playing'" class="absolute top-4 left-1/2 -translate-x-1/2">{{ formatTime(elapsed) }}</div>
+        <div v-if="settings.vignette" class="screen-vignette" />
+        <div v-if="settings.flashes" class="damage-veil" :style="{ opacity: damageFlash }" />
+        <div v-if="settings.flashes" class="pickup-veil" :style="{ opacity: pickupFlash }" />
+        <div v-if="status === 'playing' && settings.crosshair" class="crosshair" :style="{ zoom: settings.crosshairSize / 100 }" :class="{ 'crosshair-hit': settings.hitMarker && hitFlash > 0 }"><i /><i /><i /><i /><b /></div>
         <Transition name="notice"><div v-if="message && status === 'playing'" :key="message" class="game-notice" role="status">{{ message }}</div></Transition>
-        <div v-if="prompt && status === 'playing'" class="interaction-prompt"><kbd>E</kbd> {{ prompt }}</div>
-        <footer class="status-bar">
+        <div v-if="prompt && status === 'playing'" class="interaction-prompt"><kbd>{{ keyLabel(settings.keys.interact) }}</kbd> {{ prompt }}</div>
+        <footer class="status-bar" :style="{ zoom: settings.hudSize / 100 }">
             <div class="vitals-block">
                 <div class="vital health"><span class="vital-symbol">✚</span><div class="vital-content"><div class="vital-reading"><span>VITALITY</span><strong>{{ health }}<small>/100</small></strong></div><div class="meter"><i :style="{ width: `${health}%` }" /></div></div></div>
                 <div class="armor-reading"><span>◇</span> {{ armor }} <small>ARMOR</small></div>

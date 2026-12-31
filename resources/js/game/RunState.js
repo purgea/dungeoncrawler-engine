@@ -1,3 +1,5 @@
+import { windowSizes } from '../../../nativephp/electron/src/main/windowSize.js';
+
 const KEY = 'ashen-realms.run.v1';
 const SETTINGS_KEY = 'ashen-realms.settings.v1';
 const MAX_SEED = 2147483647;
@@ -9,14 +11,43 @@ export const GRAPHICS_QUALITY_OPTIONS = [
     { id: 'balanced', label: 'Balanced', scale: 1 },
     { id: 'quality', label: 'Quality', scale: 1.25 },
 ];
-function defaultSettings() {
-    return { muted: false, sensitivity: 0.12, graphics: { quality: 'balanced', antialias: false } };
+export const defaultKeys = {
+    forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD', interact: 'KeyE',
+    map: 'KeyM', slot1: 'Digit1', slot2: 'Digit2', slot3: 'Digit3',
+};
+export const bindable = code => typeof code === 'string' && /^(Key[A-Z]|Digit[0-9]|Arrow(Up|Down|Left|Right)|Space|ShiftLeft|ShiftRight)$/.test(code);
+export const keyLabel = code => code.replace(/^(Key|Digit)/, '').replace('Arrow', '').replace('ShiftLeft', 'L Shift').replace('ShiftRight', 'R Shift');
+
+export const ranges = {
+    master: [100, 0, 100, 5], music: [100, 0, 100, 5], effects: [100, 0, 100, 5],
+    sensitivity: [0.12, 0.04, 0.28, 0.01], brightness: [100, 60, 160, 5],
+    fov: [72, 55, 100, 1], crosshairSize: [100, 75, 200, 5], hudSize: [100, 75, 125, 5],
+};
+
+export function normalizeSettings(source = {}) {
+    const result = { muted: false, invertY: false, wheel: true, minimap: true, crosshair: true,
+        hitMarker: true, flashes: true, bob: true, vignette: true, timer: false, fullscreen: false };
+    for (const key of Object.keys(result)) {
+        if (typeof source?.[key] === 'boolean') result[key] = source[key];
+    }
+    for (const [key, [fallback, min, max]] of Object.entries(ranges)) {
+        result[key] = bounded(source?.[key], fallback, min, max);
+    }
+    const keys = Object.keys(defaultKeys).map(key => source?.keys?.[key]);
+    result.keys = { ...defaultKeys };
+    if (keys.every(bindable) && new Set(keys).size === keys.length) {
+        for (const key in defaultKeys) result.keys[key] = source.keys[key];
+    }
+    result.resolution = windowSizes.includes(source?.resolution) ? source.resolution : 'maximized';
+    result.graphics = {
+        quality: GRAPHICS_QUALITY_OPTIONS.find(item => item.id === source?.graphics?.quality)?.id ?? 'balanced',
+        antialias: source?.graphics?.antialias === true,
+    };
+    return result;
 }
 
-function normalizeGraphics(graphics = {}) {
-    const defaults = defaultSettings().graphics;
-    const quality = GRAPHICS_QUALITY_OPTIONS.some(option => option.id === graphics?.quality) ? graphics.quality : defaults.quality;
-    return { quality, antialias: graphics?.antialias === true };
+export function channelGain(settings, channel) {
+    return settings.muted ? 0 : settings.master * settings[channel] / 10000;
 }
 
 export function graphicsResolutionScale(quality) {
@@ -92,25 +123,12 @@ export function clearCheckpoint() {
 }
 
 export function readSettings() {
-    const defaults = defaultSettings();
-    try {
-        const stored = JSON.parse(localStorage.getItem(SETTINGS_KEY));
-        return {
-            muted: stored?.muted === true,
-            sensitivity: bounded(stored?.sensitivity, defaults.sensitivity, 0.04, 0.28),
-            graphics: normalizeGraphics(stored?.graphics),
-        };
-    } catch { return defaults; }
+    try { return normalizeSettings(JSON.parse(localStorage.getItem(SETTINGS_KEY))); }
+    catch { return normalizeSettings(); }
 }
 
 export function saveSettings(settings) {
-    const source = settings && typeof settings === 'object' ? settings : {};
-    const normalized = {
-        muted: source.muted === true,
-        sensitivity: bounded(source.sensitivity, 0.12, 0.04, 0.28),
-        graphics: normalizeGraphics(source.graphics),
-    };
-    try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(normalized)); } catch { /* Optional preference. */ }
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(normalizeSettings(settings)));
 }
 
 export function formatTime(seconds) {

@@ -1,5 +1,6 @@
 <script setup>
-import { nextTick, onBeforeUnmount, onMounted, ref, shallowRef, toRaw } from 'vue';
+import { settings } from '../game/Preferences.js';
+import { watch, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, toRaw } from 'vue';
 import * as pc from 'playcanvas';
 import DungeonRenderer from './DungeonRenderer.vue';
 import Enemy from './Enemy.vue';
@@ -13,9 +14,9 @@ import { WardenScene } from '../game/WardenScene.js';
 import { colorFromRgb, fogTypeFromName } from '../lighting';
 import { WorldObjects } from '../game/WorldObjects.js';
 import { GameAudio } from '../game/Audio.js';
-import { graphicsResolutionScale, readSettings, saveSettings } from '../game/RunState.js';
+import { graphicsResolutionScale, channelGain } from '../game/RunState.js';
 
-const emit = defineEmits(['lock-change', 'checkpoint', 'complete', 'restart', 'next', 'home', 'mute-change']);
+const emit = defineEmits(['lock-change', 'checkpoint', 'complete', 'restart', 'next', 'home']);
 const props = defineProps({
     dungeon: { type: Object, required: true }, campaign: { type: Object, default: () => ({}) },
     initialState: { type: Object, default: () => ({}) },
@@ -35,7 +36,6 @@ const playerHealth = ref(100), playerArmor = ref(0), weaponState = ref({
 });
 const status = ref('loading'), elapsed = ref(0), kills = ref(0), sigils = ref(0), mapOpen = ref(false);
 const message = ref(''), prompt = ref(''), damageFlash = ref(0), pickupFlash = ref(0), hitFlash = ref(0);
-const settings = ref(readSettings());
 const bossState = shallowRef(null);
 const exploredTiles = new Set();
 const audio = new GameAudio();
@@ -181,32 +181,39 @@ function onBossEvent(event) {
         notify('The Ashen Warden has fallen. Enter the dawn gate.', 6);
     }
 }
-function toggleMute() {
-    settings.value.muted = !settings.value.muted;
-    audio.muted = settings.value.muted;
-    saveSettings(settings.value);
-    emit('mute-change', settings.value.muted);
-}
-function setSensitivity(value) {
-    settings.value.sensitivity = value;
-    playerComponent.value?.setSensitivity(value);
-    saveSettings(settings.value);
-}
+watch(settings, value => {
+    audio.volume = channelGain(value, 'effects');
+    if (app.value) {
+        const device = app.value.graphicsDevice;
+        const { antialias } = value.graphics;
+        if (device.backBufferAntialias !== antialias) {
+            // PlayCanvas allocates WebGL multisampling on the back buffer.
+            // Invalidate its size so frameStart rebuilds it even at the same resolution.
+            device.backBufferAntialias = antialias;
+            device.samples = antialias ? device.maxSamples : 1;
+            device.backBufferSize.set(0, 0);
+        }
+        device.maxPixelRatio = graphicsPixelRatio();
+        resizeCanvasToViewport();
+    }
+}, { immediate: true });
+
 function onKeyDown(event) {
     if (status.value !== 'playing') return;
-    if (['Tab', 'KeyM', 'KeyE', 'Digit1', 'Digit2', 'Digit3'].includes(event.code)) event.preventDefault();
+    const keys = settings.value.keys;
+    if (event.code === 'Tab' || Object.values(keys).includes(event.code)) event.preventDefault();
     if (event.repeat) return;
-    if (event.code === 'Tab' || event.code === 'KeyM') mapOpen.value = !mapOpen.value;
-    if (event.code === 'KeyE') completeLevel();
-    if (/^Digit[123]$/.test(event.code)) {
-        const slot = Number(event.code.slice(-1));
+    if (event.code === 'Tab' || event.code === keys.map) mapOpen.value = !mapOpen.value;
+    if (event.code === keys.interact) completeLevel();
+    const slot = [keys.slot1, keys.slot2, keys.slot3].indexOf(event.code) + 1;
+    if (slot) {
         if (!weaponComponent.value.selectWeapon(slot) && !(weaponState.value.weapons || []).find(w => w.slot === slot)?.unlocked) notify('Find this weapon in the dungeon.', 1.5);
     }
 }
 function onWheel(event) {
     if (status.value !== 'playing') return;
     event.preventDefault();
-    weaponComponent.value?.cycleWeapon(event.deltaY < 0 ? -1 : 1);
+    if (settings.value.wheel) weaponComponent.value?.cycleWeapon(event.deltaY < 0 ? -1 : 1);
 }
 function onVisibilityChange() { if (document.hidden) { pause(); releasePointer(); } }
 function onBlur() { pause(); releasePointer(); }
@@ -303,7 +310,6 @@ async function start() {
     const spawn = renderer.worldPosition(layout.spawn.x, layout.spawn.y, layout.spawn.floor);
     playerComponent.value.setupPlayer(instance, canvas, { ...spawn, y: spawn.y + 1.55 }, config);
     playerComponent.value.restoreState(toRaw(props.initialState));
-    playerComponent.value.setSensitivity(settings.value.sensitivity);
     dungeonRenderer.value.updateLighting(0);
     loaderComponent.value.setMessage('Summoning the restless…');
     if (!boss) enemyComponent.value.setupEnemies(instance, playerComponent.value, layout.enemies || [], config);
@@ -327,8 +333,6 @@ async function start() {
     }
     revealAroundPlayer(true);
     dungeonRenderer.value.updateDecorations(playerComponent.value.getRotation().yaw);
-    audio.muted = settings.value.muted;
-    emit('mute-change', settings.value.muted);
     instance.on('update', updateWorld);
     window.addEventListener('keydown', onKeyDown);
     canvas.addEventListener('wheel', onWheel, { passive: false });
@@ -372,13 +376,13 @@ defineExpose({ cleanup });
 
 <template>
     <div class="absolute inset-0 h-full w-full">
-        <div ref="viewport" class="absolute inset-0 h-full w-full" />
+        <div ref="viewport" :style="{ filter: settings.brightness === 100 ? 'none' : 'brightness(' + settings.brightness + '%)' }" class="absolute inset-0 h-full w-full" />
         <Player ref="playerComponent" :player-radius="0.48" @lock-change="onPlayerLockChange" @pointer-down="onPlayerPointerDown" @pointer-up="leftMouseHeld = false" @health-change="playerHealth = $event" @armor-change="playerArmor = $event" @damage="onDamage" @death="onDeath" />
         <Enemy ref="enemyComponent" @kill="onEnemyKill" @hit="onHit" />
         <Weapon ref="weaponComponent" @state-change="weaponState = $event" @shot="audio.play($event.id)" @empty="audio.play('empty'); notify('Mana depleted. Aether Wand equipped.', 2)" />
         <DungeonRenderer ref="dungeonRenderer" :layout="dungeon" />
-        <Minimap v-if="status === 'playing' && (!bossState || mapOpen)" :grid="minimapGrid" :explored="exploredTiles" :player="minimapPlayer" :revision="minimapRevision" :markers="markers" :exit="dungeon.exit" :expanded="mapOpen" :encounter="Boolean(bossState)" />
-        <GameHud :status="status" :campaign="campaign" :encounter="dungeon.encounter" :boss="bossState" :health="playerHealth" :armor="playerArmor" :weapon="weaponState" :kills="kills" :enemy-count="dungeon.encounter ? 1 : dungeon.enemies?.length || 0" :sigils="sigils" :required-sigils="dungeon.requiredSigils" :elapsed="elapsed" :message="message" :prompt="prompt" :damage-flash="damageFlash" :pickup-flash="pickupFlash" :hit-flash="hitFlash" :muted="settings.muted" :sensitivity="settings.sensitivity" @resume="resume" @restart="emit('restart')" @next="emit('next')" @home="emit('home')" @mute="toggleMute" @sensitivity="setSensitivity" />
+        <Minimap v-if="status === 'playing' && ((settings.minimap && !bossState) || mapOpen)" :grid="minimapGrid" :explored="exploredTiles" :player="minimapPlayer" :revision="minimapRevision" :markers="markers" :exit="dungeon.exit" :expanded="mapOpen" :encounter="Boolean(bossState)" />
+        <GameHud :status="status" :campaign="campaign" :encounter="dungeon.encounter" :boss="bossState" :health="playerHealth" :armor="playerArmor" :weapon="weaponState" :kills="kills" :enemy-count="dungeon.encounter ? 1 : dungeon.enemies?.length || 0" :sigils="sigils" :required-sigils="dungeon.requiredSigils" :elapsed="elapsed" :message="message" :prompt="prompt" :damage-flash="damageFlash" :pickup-flash="pickupFlash" :hit-flash="hitFlash" @resume="resume" @restart="emit('restart')" @next="emit('next')" @home="emit('home')" />
         <BossHud v-if="bossState && status === 'playing'" :boss="bossState" :encounter="dungeon.encounter" />
         <Loader ref="loaderComponent" />
     </div>

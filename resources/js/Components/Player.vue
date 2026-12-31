@@ -1,5 +1,6 @@
 <script setup>
-import { onBeforeUnmount } from 'vue';
+import { settings } from '../game/Preferences.js';
+import { watch, onBeforeUnmount } from 'vue';
 import * as pc from 'playcanvas';
 import {
     getRampCells,
@@ -32,7 +33,9 @@ let rampCells = [];
 let health = 100;
 let armor = 0;
 let invulnerability = 0;
-let sensitivity = 0.12;
+watch(settings, value => {
+    if (camera) camera.camera.fov = value.fov;
+});
 let inputCanvas = null;
 let enemySystem = null;
 let removeListeners = () => {};
@@ -57,7 +60,7 @@ function setupPlayer(appInstance, canvas, spawnPoint, dungeon) {
     const cameraLighting = lighting.camera;
     camera.addComponent('camera', {
         clearColor: colorFromRgb(cameraLighting.clear_color),
-        fov: 72,
+        fov: settings.value.fov,
         nearClip: 0.05,
         farClip: 500,
         toneMapping: toneMappingFromName(cameraLighting.tone_mapping),
@@ -216,7 +219,7 @@ function blockedByEnemy(x, z, fromPosition) {
 function installInput(canvas) {
     const onKeyDown = (event) => {
         if (app?.gamePaused || health <= 0) return;
-        if (['KeyW', 'KeyA', 'KeyS', 'KeyD'].includes(event.code)) {
+        if (Object.values(settings.value.keys).includes(event.code)) {
             event.preventDefault();
         }
         keys.add(event.code);
@@ -233,8 +236,8 @@ function installInput(canvas) {
         }
 
         setRotation(
-            yaw - event.dx * sensitivity,
-            Math.max(-75, Math.min(75, pitch - event.dy * sensitivity)),
+            yaw - event.dx * settings.value.sensitivity,
+            Math.max(-75, Math.min(75, pitch - event.dy * settings.value.sensitivity * (settings.value.invertY ? -1 : 1))),
         );
     };
     const onPointerDown = (event) => { if (!app?.gamePaused) emit('pointer-down', event); };
@@ -270,10 +273,10 @@ function updateMovement(dt) {
     let inputX = 0;
     let inputZ = 0;
 
-    if (keys.has('KeyW')) inputZ += 1;
-    if (keys.has('KeyS')) inputZ -= 1;
-    if (keys.has('KeyD')) inputX += 1;
-    if (keys.has('KeyA')) inputX -= 1;
+    if (keys.has(settings.value.keys.forward)) inputZ += 1;
+    if (keys.has(settings.value.keys.back)) inputZ -= 1;
+    if (keys.has(settings.value.keys.right)) inputX += 1;
+    if (keys.has(settings.value.keys.left)) inputX -= 1;
     if (inputX === 0 && inputZ === 0) {
         return;
     }
@@ -308,7 +311,7 @@ function getRotation() {
 }
 
 function isMoving() {
-    return !app?.gamePaused && (keys.has('KeyW') || keys.has('KeyA') || keys.has('KeyS') || keys.has('KeyD'));
+    return !app?.gamePaused && (keys.has(settings.value.keys.forward) || keys.has(settings.value.keys.left) || keys.has(settings.value.keys.back) || keys.has(settings.value.keys.right));
 }
 
 function dispose() {
@@ -342,7 +345,6 @@ defineExpose({
     requestLock,
     clearInput,
     setRotation,
-    setSensitivity: (value) => { sensitivity = Math.max(0.03, Math.min(0.4, value)); },
     setEnemySystem: (system) => { enemySystem = system; },
     dispose,
 });

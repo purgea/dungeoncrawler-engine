@@ -1,30 +1,48 @@
 <script setup>
+import Options from '../Components/Options.vue';
+import { desktop, settings } from '../game/Preferences.js';
 import { router } from '@inertiajs/vue3';
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import painting from '../../menu/pandemonium.jpg';
-import { GRAPHICS_QUALITY_OPTIONS, readCheckpoint, readSettings, saveSettings, clearCheckpoint } from '../game/RunState.js';
+import { channelGain, readCheckpoint, clearCheckpoint } from '../game/RunState.js';
 
 const props = defineProps({ mainMenuMusicUrl: { type: String, default: null }, firstLevelUrl: { type: String, default: '/game?new=1' } });
 const checkpoint = ref(readCheckpoint());
-const settings = ref(readSettings());
 const optionsOpen = ref(false);
-const draftGraphics = ref({ ...settings.value.graphics });
-function newGame() { clearCheckpoint(); router.visit(props.firstLevelUrl || '/game?new=1'); }
-function continueGame() { if (checkpoint.value) router.visit(checkpoint.value.url); }
-function openOptions() { draftGraphics.value = { ...settings.value.graphics }; optionsOpen.value = true; }
-function closeOptions() { optionsOpen.value = false; }
-function applyOptions() {
-    settings.value = { ...settings.value, graphics: { ...draftGraphics.value } };
-    saveSettings(settings.value);
-    optionsOpen.value = false;
+const leaving = ref(false);
+function enter(url) {
+    leaving.value = true;
+    router.visit(url, { onFinish: () => { leaving.value = false; } });
+}
+function newGame() { clearCheckpoint(); enter(props.firstLevelUrl || '/game?new=1'); }
+function continueGame() { if (checkpoint.value) enter(checkpoint.value.url); }
+function openOptions() { optionsOpen.value = true; }
+
+const exitFailed = ref(false);
+async function exitGame() {
+    if (leaving.value) return;
+    leaving.value = true;
+    exitFailed.value = false;
+    try {
+        const response = await fetch('/quit', {
+            method: 'POST',
+            headers: { 'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content },
+        });
+        exitFailed.value = response.status !== 204;
+    } catch {
+        exitFailed.value = true;
+    } finally {
+        if (exitFailed.value) leaving.value = false;
+    }
 }
 
-watch(() => props.mainMenuMusicUrl, (url, _, onCleanup) => {
-    if (!url || settings.value.muted) return;
+const gain = computed(() => channelGain(settings.value, 'music'));
+watch(() => leaving.value || !gain.value ? null : props.mainMenuMusicUrl, (url, _, onCleanup) => {
+    if (!url) return;
 
     const music = new Audio(url);
     music.loop = true;
-    music.volume = 0.35;
+    const stopVolume = watch(gain, value => { music.volume = 0.35 * value; }, { immediate: true });
     const gestures = new AbortController();
 
     // Browsers can block playback until the first user interaction.
@@ -40,6 +58,7 @@ watch(() => props.mainMenuMusicUrl, (url, _, onCleanup) => {
 
     onCleanup(() => {
         gestures.abort();
+        stopVolume();
         music.pause();
         music.removeAttribute('src');
         music.load();
@@ -58,53 +77,25 @@ onUnmounted(() => {
     window.removeEventListener('resize', resize);
 });
 
-function cycleQuality(direction) {
-    const choices = GRAPHICS_QUALITY_OPTIONS;
-    const index = choices.findIndex(item => item.id === draftGraphics.value.quality);
-    draftGraphics.value.quality = choices[(index + direction + choices.length) % choices.length].id;
-}
-const actions = computed(() => optionsOpen.value ? [
-    { label: 'Render scale', value: GRAPHICS_QUALITY_OPTIONS.find(item => item.id === draftGraphics.value.quality).label, run: cycleQuality },
-    { label: 'Anti-aliasing', value: draftGraphics.value.antialias ? 'On' : 'Off',
-        run: () => { draftGraphics.value.antialias = !draftGraphics.value.antialias; } },
-    { label: 'Save options', run: applyOptions },
-    { label: 'Back', run: closeOptions },
-] : [
+const actions = computed(() => [
     ...(checkpoint.value ? [{ label: 'Continue your journey', run: continueGame }] : []),
     { label: 'New journey', run: newGame },
     { label: 'Options', run: openOptions },
+    ...(desktop ? [{ label: 'Exit Game', run: exitGame }] : []),
 ]);
 
 function focusAction(index) {
     active.value = (index + actions.value.length) % actions.value.length;
     menu.value.querySelectorAll('[role=button]')[active.value].focus();
 }
-async function activate(index, direction = 1) {
-    const wasOpen = optionsOpen.value;
-    actions.value[index].run(direction);
-    if (wasOpen !== optionsOpen.value) {
-        await nextTick();
-        focusAction(optionsOpen.value ? 0 : actions.value.length - 1);
-    }
-}
-function clickAction(index, event) {
-    const { left, width } = event.currentTarget.getBoundingClientRect();
-    activate(index, event.clientX < left + width / 2 ? -1 : 1);
-}
 function navigate(event) {
+    if (optionsOpen.value) return;
     switch (event.key) {
         case 'ArrowUp': focusAction(active.value - 1); break;
         case 'ArrowDown': focusAction(active.value + 1); break;
-        case 'ArrowLeft':
-        case 'ArrowRight':
-            if (actions.value[active.value].value) activate(active.value, event.key === 'ArrowLeft' ? -1 : 1);
-            break;
         case 'Enter':
         case ' ':
-            if (!event.repeat) activate(active.value);
-            break;
-        case 'Escape':
-            if (optionsOpen.value) activate(actions.value.length - 1);
+            if (!event.repeat) actions.value[active.value].run();
             break;
         default: return;
     }
@@ -115,7 +106,8 @@ onUnmounted(() => window.removeEventListener('keydown', navigate));
 </script>
 
 <template>
-    <svg ref="menu" width="100%" height="100%" role="group" :aria-label="optionsOpen ? 'Graphics options' : 'The Ashen Realms main menu'"
+    <Options v-if="optionsOpen" @close="optionsOpen = false"/>
+    <svg v-else ref="menu" width="100%" height="100%" role="group" aria-label="The Ashen Realms main menu"
         font-family="Cinzel, Georgia, serif" text-anchor="middle" fill="#ffeed1">
         <defs>
             <linearGradient id="shade">
@@ -141,27 +133,22 @@ onUnmounted(() => window.removeEventListener('keydown', navigate));
         <image :href="painting" width="100%" height="100%" preserveAspectRatio="xMidYMid slice"/>
         <rect width="100%" height="100%" :fill="narrow ? '#090402a8' : 'url(#shade)'"/>
         <svg :x="narrow ? '0%' : '3%'" :width="narrow ? '100%' : '50%'" height="100%" viewBox="-280 0 560 740">
-            <g v-if="!optionsOpen">
+            <g>
                 <text y="172" font-size="56" letter-spacing="5">The Ashen</text>
                 <text y="260" font-size="99" font-weight="600" fill="url(#gold)" letter-spacing="4">Realms</text>
                 <use href="#rule" y="290"/>
                 <text y="328" font-size="16" letter-spacing="4" fill="#e1be96">The Ruined Marches</text>
-                <text v-if="checkpoint" y="625" font-size="15" fill="#e1be96">Checkpoint · {{ new Date(checkpoint.savedAt).toLocaleDateString() }}</text>
-            </g>
-            <g v-else>
-                <text y="178" font-size="44">Graphics options</text>
-                <use href="#rule" y="210"/>
-                <text y="253" font-size="17" font-family="Georgia, serif">Changes take effect when you enter the dungeon.</text>
+                <text v-if="exitFailed" y="703" font-size="15" role="alert">Could not exit. Please try again.</text>
+                <text v-if="checkpoint" y="665" font-size="15" fill="#e1be96">Checkpoint · {{ new Date(checkpoint.savedAt).toLocaleDateString() }}</text>
             </g>
             <g v-for="(item, index) in actions" :key="item.label"
-                :transform="'translate(0 ' + ((optionsOpen ? 335 : 435) + index * 68) + ')'"
-                role="button" tabindex="0" cursor="pointer" style="outline: none" :aria-label="[item.label, item.value].join(' ').trim()"
+                :transform="'translate(0 ' + ((actions.length === 4 ? 400 : 435) + index * 68) + ')'"
+                role="button" tabindex="0" cursor="pointer" style="outline: none" :aria-label="item.label"
                 @focus="active = index" @pointerenter="active = index"
-                @click="clickAction(index, $event)">
+                @click="item.run()">
                 <rect x="-240" y="-31" width="480" height="62" :fill="active === index ? 'url(#selection)' : 'transparent'"/>
                 <g pointer-events="none" :fill="active === index ? '#fff4da' : '#deb993'">
-                    <text v-if="item.value" y="7" font-size="19">‹　{{ item.label }} · {{ item.value }}　›</text>
-                    <text v-else y="8" font-size="24" letter-spacing="1">{{ item.label }}</text>
+                    <text y="8" font-size="24" letter-spacing="1">{{ item.label }}</text>
                 </g>
             </g>
         </svg>
