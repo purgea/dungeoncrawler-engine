@@ -1,8 +1,10 @@
 <script setup>
 import { router } from '@inertiajs/vue3';
-import { ref } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+import painting from '../../menu/pandemonium.jpg';
 import { GRAPHICS_QUALITY_OPTIONS, readCheckpoint, readSettings, saveSettings, clearCheckpoint } from '../game/RunState.js';
-const props = defineProps({ world: { type: Object, default: null }, firstLevelUrl: { type: String, default: '/game?new=1' } });
+
+const props = defineProps({ mainMenuMusicUrl: { type: String, default: null }, firstLevelUrl: { type: String, default: '/game?new=1' } });
 const checkpoint = ref(readCheckpoint());
 const settings = ref(readSettings());
 const optionsOpen = ref(false);
@@ -16,52 +18,153 @@ function applyOptions() {
     saveSettings(settings.value);
     optionsOpen.value = false;
 }
+
+watch(() => props.mainMenuMusicUrl, (url, _, onCleanup) => {
+    if (!url || settings.value.muted) return;
+
+    const music = new Audio(url);
+    music.loop = true;
+    music.volume = 0.35;
+    const gestures = new AbortController();
+
+    // Browsers can block playback until the first user interaction.
+    function play() {
+        music.play().then(() => gestures.abort()).catch(error => {
+            if (error.name !== 'NotAllowedError') gestures.abort();
+        });
+    }
+    for (const event of ['click', 'keydown']) {
+        window.addEventListener(event, play, { signal: gestures.signal });
+    }
+    play();
+
+    onCleanup(() => {
+        gestures.abort();
+        music.pause();
+        music.removeAttribute('src');
+        music.load();
+    });
+}, { immediate: true });
+
+const aspect = ref(window.innerWidth / window.innerHeight);
+const narrow = computed(() => aspect.value < 1.12);
+const active = ref(0);
+const menu = ref(null);
+function resize() { aspect.value = window.innerWidth / window.innerHeight; }
+onMounted(() => {
+    window.addEventListener('resize', resize);
+});
+onUnmounted(() => {
+    window.removeEventListener('resize', resize);
+});
+
+function cycleQuality(direction) {
+    const choices = GRAPHICS_QUALITY_OPTIONS;
+    const index = choices.findIndex(item => item.id === draftGraphics.value.quality);
+    draftGraphics.value.quality = choices[(index + direction + choices.length) % choices.length].id;
+}
+const actions = computed(() => optionsOpen.value ? [
+    { label: 'Render scale', value: GRAPHICS_QUALITY_OPTIONS.find(item => item.id === draftGraphics.value.quality).label, run: cycleQuality },
+    { label: 'Anti-aliasing', value: draftGraphics.value.antialias ? 'On' : 'Off',
+        run: () => { draftGraphics.value.antialias = !draftGraphics.value.antialias; } },
+    { label: 'Save options', run: applyOptions },
+    { label: 'Back', run: closeOptions },
+] : [
+    ...(checkpoint.value ? [{ label: 'Continue your journey', run: continueGame }] : []),
+    { label: 'New journey', run: newGame },
+    { label: 'Options', run: openOptions },
+]);
+
+function focusAction(index) {
+    active.value = (index + actions.value.length) % actions.value.length;
+    menu.value.querySelectorAll('[role=button]')[active.value].focus();
+}
+async function activate(index, direction = 1) {
+    const wasOpen = optionsOpen.value;
+    actions.value[index].run(direction);
+    if (wasOpen !== optionsOpen.value) {
+        await nextTick();
+        focusAction(optionsOpen.value ? 0 : actions.value.length - 1);
+    }
+}
+function clickAction(index, event) {
+    const { left, width } = event.currentTarget.getBoundingClientRect();
+    activate(index, event.clientX < left + width / 2 ? -1 : 1);
+}
+function navigate(event) {
+    switch (event.key) {
+        case 'ArrowUp': focusAction(active.value - 1); break;
+        case 'ArrowDown': focusAction(active.value + 1); break;
+        case 'ArrowLeft':
+        case 'ArrowRight':
+            if (actions.value[active.value].value) activate(active.value, event.key === 'ArrowLeft' ? -1 : 1);
+            break;
+        case 'Enter':
+        case ' ':
+            if (!event.repeat) activate(active.value);
+            break;
+        case 'Escape':
+            if (optionsOpen.value) activate(actions.value.length - 1);
+            break;
+        default: return;
+    }
+    event.preventDefault();
+}
+onMounted(() => window.addEventListener('keydown', navigate));
+onUnmounted(() => window.removeEventListener('keydown', navigate));
 </script>
+
 <template>
-    <main class="title-screen">
-        <div class="title-scene" aria-hidden="true"><div class="distant-gate"><i /><i /><i /></div><div class="title-floor" /><div class="title-mist" /></div>
-        <div class="title-corner top-left" /><div class="title-corner top-right" /><div class="title-corner bottom-left" /><div class="title-corner bottom-right" />
-        <div class="title-content">
-            <p class="title-kicker">A dark fantasy dungeon crawler</p>
-            <div class="title-rune" aria-hidden="true">✦</div>
-            <h1>THE ASHEN<br /><span>REALMS</span></h1>
-            <div class="title-divider"><i /><span>THE RUINED MARCHES</span><i /></div>
-            <p class="title-description">{{ world?.description || 'A fallen kingdom where ancient magic stirs beneath forgotten stone.' }}</p>
-            <nav class="title-actions" aria-label="Main menu">
-                <button v-if="checkpoint" class="game-button primary" @click="continueGame">Continue your journey <span>→</span></button>
-                <button :class="checkpoint ? 'title-secondary' : 'game-button primary'" @click="newGame">New journey <span v-if="!checkpoint">→</span></button>
-                <button class="title-secondary options-trigger" @click="openOptions">Options</button>
-            </nav>
-            <p v-if="checkpoint" class="title-save">Chapter checkpoint found · {{ new Date(checkpoint.savedAt).toLocaleDateString() }}</p>
-            <p class="title-invitation">Four chapters. Three lost sigils. One way out.</p>
-        </div>
-        <footer class="title-footer"><span>WASD MOVE <b>·</b> MOUSE AIM & FIRE</span><span>HEADPHONES RECOMMENDED</span></footer>
-        <div v-if="optionsOpen" class="options-backdrop" @click.self="closeOptions">
-            <section class="options-panel" role="dialog" aria-modal="true" aria-labelledby="options-title">
-                <p class="options-kicker">Configuration</p>
-                <h2 id="options-title">Graphics options</h2>
-                <p class="options-description">Changes apply the next time the dungeon boots.</p>
-                <div class="options-list">
-                    <label class="option-row">
-                        <span><strong>Render scale</strong><small>Lower values improve integrated GPU performance.</small></span>
-                        <select v-model="draftGraphics.quality" aria-label="Render scale">
-                            <option v-for="option in GRAPHICS_QUALITY_OPTIONS" :key="option.id" :value="option.id">{{ option.label }}</option>
-                        </select>
-                    </label>
-                    <label class="option-row">
-                        <span><strong>Anti-aliasing</strong><small>Smooths edges at an additional GPU cost.</small></span>
-                        <input v-model="draftGraphics.antialias" type="checkbox" aria-label="Anti-aliasing" />
-                    </label>
-                </div>
-                <div class="options-actions">
-                    <button class="options-button muted" @click="closeOptions">Back</button>
-                    <button class="options-button" @click="applyOptions">Save options</button>
-                </div>
-            </section>
-        </div>
-    </main>
+    <svg ref="menu" width="100%" height="100%" role="group" :aria-label="optionsOpen ? 'Graphics options' : 'The Ashen Realms main menu'"
+        font-family="Cinzel, Georgia, serif" text-anchor="middle" fill="#ffeed1">
+        <defs>
+            <linearGradient id="shade">
+                <stop stop-color="#090504" stop-opacity=".94"/>
+                <stop offset=".32" stop-color="#0d0604" stop-opacity=".79"/>
+                <stop offset=".69" stop-color="#100503" stop-opacity="0"/>
+            </linearGradient>
+            <linearGradient id="gold" x2="0" y2="1">
+                <stop stop-color="#fff6db"/>
+                <stop offset=".55" stop-color="#edc18a"/>
+                <stop offset="1" stop-color="#aa633a"/>
+            </linearGradient>
+            <linearGradient id="selection">
+                <stop stop-color="#a1370b" stop-opacity="0"/>
+                <stop offset=".5" stop-color="#ad4118" stop-opacity=".55"/>
+                <stop offset="1" stop-color="#a1370b" stop-opacity="0"/>
+            </linearGradient>
+            <g id="rule" fill="#e5ab69">
+                <path d="M-186 0H-13 M13 0H186 M-9 0L0 -6 9 0 0 6Z" stroke="#bc8048" fill="none"/>
+                <path d="M-4 0L0 -3 4 0 0 3Z"/>
+            </g>
+        </defs>
+        <image :href="painting" width="100%" height="100%" preserveAspectRatio="xMidYMid slice"/>
+        <rect width="100%" height="100%" :fill="narrow ? '#090402a8' : 'url(#shade)'"/>
+        <svg :x="narrow ? '0%' : '3%'" :width="narrow ? '100%' : '50%'" height="100%" viewBox="-280 0 560 740">
+            <g v-if="!optionsOpen">
+                <text y="172" font-size="56" letter-spacing="5">The Ashen</text>
+                <text y="260" font-size="99" font-weight="600" fill="url(#gold)" letter-spacing="4">Realms</text>
+                <use href="#rule" y="290"/>
+                <text y="328" font-size="16" letter-spacing="4" fill="#e1be96">The Ruined Marches</text>
+                <text v-if="checkpoint" y="625" font-size="15" fill="#e1be96">Checkpoint · {{ new Date(checkpoint.savedAt).toLocaleDateString() }}</text>
+            </g>
+            <g v-else>
+                <text y="178" font-size="44">Graphics options</text>
+                <use href="#rule" y="210"/>
+                <text y="253" font-size="17" font-family="Georgia, serif">Changes take effect when you enter the dungeon.</text>
+            </g>
+            <g v-for="(item, index) in actions" :key="item.label"
+                :transform="'translate(0 ' + ((optionsOpen ? 335 : 435) + index * 68) + ')'"
+                role="button" tabindex="0" cursor="pointer" :aria-label="[item.label, item.value].join(' ').trim()"
+                @focus="active = index" @pointerenter="active = index"
+                @click="clickAction(index, $event)">
+                <rect x="-240" y="-31" width="480" height="62" :fill="active === index ? 'url(#selection)' : 'transparent'"/>
+                <g pointer-events="none" :fill="active === index ? '#fff4da' : '#deb993'">
+                    <path v-if="active === index" d="M-235 0l10 -6 10 6 -10 6Z M235 0l-10 -6 -10 6 10 6Z" fill="#ffba64"/>
+                    <text v-if="item.value" y="7" font-size="19">‹　{{ item.label }} · {{ item.value }}　›</text>
+                    <text v-else y="8" font-size="24" letter-spacing="1">{{ item.label }}</text>
+                </g>
+            </g>
+        </svg>
+    </svg>
 </template>
-<style scoped>
-.title-screen{height:100dvh;width:100%;position:relative;overflow:auto;background:#070e0b;color:#e5d7b5;display:flex;align-items:center;justify-content:center;text-align:center;padding:65px 25px;font-family:Georgia,serif}.title-scene{position:absolute;inset:0;overflow:hidden;background:radial-gradient(ellipse at 50% 42%,#3e544236,#090f0c 68%),repeating-linear-gradient(0deg,transparent 0 71px,#bcb39305 72px 73px),repeating-linear-gradient(90deg,transparent 0 118px,#bcb39304 119px 120px)}.distant-gate{position:absolute;left:50%;top:8%;width:480px;height:700px;transform:translateX(-50%);border:38px solid #27372b44;border-bottom:0;border-radius:240px 240px 0 0;box-shadow:0 0 0 3px #7f7c4420,0 0 100px #5a8c4630,inset 0 0 100px #6c966c14}.distant-gate i{position:absolute;background:#5c816018;width:2px;height:160%;top:-10%;transform-origin:top}.distant-gate i:first-child{left:35%;transform:rotate(25deg)}.distant-gate i:nth-child(2){right:35%;transform:rotate(-25deg)}.distant-gate i:last-child{left:50%}.title-floor{position:absolute;bottom:-15%;width:160%;height:40%;left:-30%;background:repeating-linear-gradient(90deg,transparent 0 100px,#63896a12 101px 102px),repeating-linear-gradient(0deg,transparent 0 65px,#63896a12 66px 67px);transform:perspective(180px) rotateX(46deg);mask-image:linear-gradient(transparent,#000)}.title-mist{position:absolute;inset:0;background:radial-gradient(ellipse at 25% 85%,#4d70461a,transparent 45%),linear-gradient(transparent 60%,#08140caa);animation:mist 12s ease-in-out infinite alternate}.title-content{position:relative;z-index:1;max-width:600px}.title-kicker{font:9px system-ui;letter-spacing:.32em;color:#7f937c;text-transform:uppercase;margin:0 0 22px}.title-rune{color:#bba574;font-size:29px;margin-bottom:12px;text-shadow:0 0 24px #a5c58f33}.title-content h1{font-size:clamp(40px,5.5vw,75px);font-weight:400;line-height:1.04;letter-spacing:.045em;margin:0;color:#ebe0c1;text-shadow:0 3px 40px #caca8c15}.title-content h1 span{font-size:1.22em;letter-spacing:.085em;color:#c5b37f}.title-divider{display:flex;align-items:center;justify-content:center;gap:18px;margin:23px 0}.title-divider i{height:1px;width:38px;background:#95805270}.title-divider span{font:9px system-ui;letter-spacing:.25em;color:#9d926d}.title-description{font:12px/1.8 system-ui;color:#82937e;max-width:330px;margin:0 auto}.title-actions{max-width:320px;margin:31px auto 0}.title-actions .primary{margin:0}.title-secondary{display:block;width:100%;padding:18px 12px;margin-top:10px;color:#a1aa8f;font:10px system-ui;letter-spacing:.19em;text-transform:uppercase;cursor:pointer}.title-secondary:hover{color:#e0c993}.title-invitation{font:italic 12px Georgia;color:#778871;margin-top:30px}.title-save{font:9px system-ui;color:#697e67;margin-top:5px}.title-corner{position:absolute;width:44px;height:44px;border:1px solid #b3a37140}.top-left{top:28px;left:28px;border-right:0;border-bottom:0}.top-right{top:28px;right:28px;border-left:0;border-bottom:0}.bottom-left{bottom:28px;left:28px;border-right:0;border-top:0}.bottom-right{bottom:28px;right:28px;border-left:0;border-top:0}.title-footer{position:absolute;bottom:38px;left:60px;right:60px;display:flex;justify-content:space-between;gap:20px;font:8px system-ui;color:#5f725e;letter-spacing:.1em}.title-footer b{margin:0 9px;color:#82754e}@keyframes mist{to{opacity:.45;transform:translateX(25px)}}@media(prefers-reduced-motion:reduce){.title-mist{animation:none}}@media(max-width:700px){.title-footer{left:30px;right:30px;justify-content:center;font-size:7px}.title-footer>span:last-child{display:none}.title-content h1{font-size:48px}}@media(max-height:700px){.title-kicker{margin-bottom:10px}.title-rune{font-size:20px}.title-content h1{font-size:46px}.title-divider{margin:15px 0}.title-actions{margin-top:23px}.title-invitation{margin-top:20px}}
-.options-trigger{margin-top:10px}.options-backdrop{position:fixed;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;padding:24px;background:#020705cc;backdrop-filter:blur(10px)}.options-panel{width:min(100%,520px);padding:34px;background:linear-gradient(145deg,#15221bcc,#07100de8);border:1px solid #bca67066;box-shadow:0 20px 80px #000b;text-align:left}.options-kicker{margin:0 0 9px;font:9px system-ui;letter-spacing:.25em;text-transform:uppercase;color:#9c8a60}.options-panel h2{margin:0;color:#ecdfbd;font:34px Georgia;font-weight:400}.options-description{margin:9px 0 26px;font:12px/1.6 system-ui;color:#899b8b}.options-list{border-top:1px solid #bca6702b}.option-row{display:flex;align-items:center;justify-content:space-between;gap:22px;padding:18px 0;border-bottom:1px solid #bca6702b;color:#d7c9a7;cursor:pointer}.option-row span{display:flex;flex-direction:column;gap:5px}.option-row strong{font:13px system-ui;color:#d9cda9}.option-row small{font:10px/1.4 system-ui;color:#849486}.option-row select{min-width:130px;padding:8px 10px;border:1px solid #9d8a5b66;background:#0b1510;color:#d8cba8;font:11px system-ui}.option-row input{width:18px;height:18px;accent-color:#bba574}.options-actions{display:flex;justify-content:flex-end;gap:16px;margin-top:28px}.options-button{padding:11px 16px;border:1px solid #bca67077;background:#bca670;color:#172019;font:10px system-ui;letter-spacing:.12em;text-transform:uppercase;cursor:pointer}.options-button.muted{background:transparent;color:#a2ad99}.options-button:hover{filter:brightness(1.15)}@media(max-width:600px){.options-panel{padding:25px 20px}.options-panel h2{font-size:29px}.option-row{align-items:flex-start;gap:12px}.option-row select{min-width:112px}.options-actions{margin-top:20px}}
-</style>

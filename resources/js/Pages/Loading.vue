@@ -11,7 +11,5 @@ onMounted(() => {
 </script>
 
 <template>
-    <main class="relative h-screen w-screen overflow-hidden bg-[#050604]">
-        <Loader />
-    </main>
+    <Loader />
 </template>

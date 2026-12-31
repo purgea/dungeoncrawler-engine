@@ -33,7 +33,7 @@ const playerHealth = ref(100), playerArmor = ref(0), weaponState = ref({
     unlocked: startingWeapon.id ? [startingWeapon.id] : [],
     weapons: props.dungeon.definitions?.weapon || [],
 });
-const status = ref('loading'), hasStarted = ref(false), elapsed = ref(0), kills = ref(0), sigils = ref(0), mapOpen = ref(false);
+const status = ref('loading'), elapsed = ref(0), kills = ref(0), sigils = ref(0), mapOpen = ref(false);
 const message = ref(''), prompt = ref(''), damageFlash = ref(0), pickupFlash = ref(0), hitFlash = ref(0);
 const settings = ref(readSettings());
 const bossState = shallowRef(null);
@@ -95,7 +95,6 @@ function pause() {
 function onPlayerLockChange(locked) {
     if (locked && ['ready', 'paused'].includes(status.value)) {
         status.value = 'playing';
-        hasStarted.value = true;
         app.value.gamePaused = false;
         emit('lock-change', true);
     } else if (!locked) pause();
@@ -379,7 +378,7 @@ defineExpose({ cleanup });
         <Weapon ref="weaponComponent" @state-change="weaponState = $event" @shot="audio.play($event.id)" @empty="audio.play('empty'); notify('Mana depleted. Aether Wand equipped.', 2)" />
         <DungeonRenderer ref="dungeonRenderer" :layout="dungeon" />
         <Minimap v-if="status === 'playing' && (!bossState || mapOpen)" :grid="minimapGrid" :explored="exploredTiles" :player="minimapPlayer" :revision="minimapRevision" :markers="markers" :exit="dungeon.exit" :expanded="mapOpen" :encounter="Boolean(bossState)" />
-        <GameHud :status="status" :campaign="campaign" :encounter="dungeon.encounter" :boss="bossState" :health="playerHealth" :armor="playerArmor" :weapon="weaponState" :kills="kills" :enemy-count="dungeon.encounter ? 1 : dungeon.enemies?.length || 0" :sigils="sigils" :required-sigils="dungeon.requiredSigils" :elapsed="elapsed" :message="message" :prompt="prompt" :damage-flash="damageFlash" :pickup-flash="pickupFlash" :hit-flash="hitFlash" :muted="settings.muted" :sensitivity="settings.sensitivity" :has-started="hasStarted" @resume="resume" @restart="emit('restart')" @next="emit('next')" @home="emit('home')" @mute="toggleMute" @sensitivity="setSensitivity" />
+        <GameHud :status="status" :campaign="campaign" :encounter="dungeon.encounter" :boss="bossState" :health="playerHealth" :armor="playerArmor" :weapon="weaponState" :kills="kills" :enemy-count="dungeon.encounter ? 1 : dungeon.enemies?.length || 0" :sigils="sigils" :required-sigils="dungeon.requiredSigils" :elapsed="elapsed" :message="message" :prompt="prompt" :damage-flash="damageFlash" :pickup-flash="pickupFlash" :hit-flash="hitFlash" :muted="settings.muted" :sensitivity="settings.sensitivity" @resume="resume" @restart="emit('restart')" @next="emit('next')" @home="emit('home')" @mute="toggleMute" @sensitivity="setSensitivity" />
         <BossHud v-if="bossState && status === 'playing'" :boss="bossState" :encounter="dungeon.encounter" />
         <Loader ref="loaderComponent" />
     </div>
