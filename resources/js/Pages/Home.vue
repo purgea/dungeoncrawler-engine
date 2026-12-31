@@ -155,12 +155,11 @@ onUnmounted(() => window.removeEventListener('keydown', navigate));
             </g>
             <g v-for="(item, index) in actions" :key="item.label"
                 :transform="'translate(0 ' + ((optionsOpen ? 335 : 435) + index * 68) + ')'"
-                role="button" tabindex="0" cursor="pointer" :aria-label="[item.label, item.value].join(' ').trim()"
+                role="button" tabindex="0" cursor="pointer" style="outline: none" :aria-label="[item.label, item.value].join(' ').trim()"
                 @focus="active = index" @pointerenter="active = index"
                 @click="clickAction(index, $event)">
                 <rect x="-240" y="-31" width="480" height="62" :fill="active === index ? 'url(#selection)' : 'transparent'"/>
                 <g pointer-events="none" :fill="active === index ? '#fff4da' : '#deb993'">
-                    <path v-if="active === index" d="M-235 0l10 -6 10 6 -10 6Z M235 0l-10 -6 -10 6 10 6Z" fill="#ffba64"/>
                     <text v-if="item.value" y="7" font-size="19">‹　{{ item.label }} · {{ item.value }}　›</text>
                     <text v-else y="8" font-size="24" letter-spacing="1">{{ item.label }}</text>
                 </g>
