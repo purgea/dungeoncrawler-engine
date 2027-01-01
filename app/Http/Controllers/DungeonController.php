@@ -29,7 +29,7 @@ class DungeonController extends Controller
 
         abort_unless($level, 404, 'No dungeon chapters have been seeded.');
 
-        return redirect()->route('game', ['level' => $level->slug, ...$request->only('seed', 'new')]);
+        return redirect()->route('game', ['level' => $level->slug, ...$request->only('seed')]);
     }
 
     public function show(Request $request, WorldStageLevel $level, DungeonGenerator $generator)
@@ -42,11 +42,8 @@ class DungeonController extends Controller
             ->all();
 
         $validated = $request->validate(['seed' => ['sometimes', 'integer', 'min:1', 'max:'.SeededRandom::MAX_SEED]]);
-        $runSeed = isset($validated['seed'])
-            ? (int) $validated['seed']
-            : ($request->boolean('new') ? null : $request->session()->get('dungeon.run_seed'));
-        $runSeed ??= random_int(1, SeededRandom::MAX_SEED);
-        $request->session()->put('dungeon.run_seed', $runSeed);
+        // Chapter links and checkpoints carry the run seed across requests.
+        $runSeed = isset($validated['seed']) ? (int) $validated['seed'] : random_int(1, SeededRandom::MAX_SEED);
 
         $levels = WorldStageLevel::query()
             ->whereHas('stage', fn ($query) => $query->where('world_id', $stage->world_id))

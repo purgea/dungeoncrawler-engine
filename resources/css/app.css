@@ -15,9 +15,35 @@ body,
     height: 100%;
     margin: 0;
     overflow: hidden;
+    overscroll-behavior: none;
     background: #070807;
 }
 
 body {
     font-family: var(--font-sans);
+    cursor: default;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-touch-callout: none;
+}
+
+/* Keep game labels and artwork out of the browser's selection and drag UI. */
+body,
+body * {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-user-drag: none;
+    scrollbar-width: thin;
+    scrollbar-color: #95623d #251309;
+}
+
+canvas {
+    touch-action: none;
+}
+
+/* Preserve normal editing in text fields and keyboard navigation in menus. */
+:where(textarea, input:not([type]), input[type="text"], [contenteditable="true"]) {
+    -webkit-user-select: text;
+    user-select: text;
+    cursor: text;
 }

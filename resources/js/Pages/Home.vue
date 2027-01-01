@@ -6,7 +6,7 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import painting from '../../menu/pandemonium.jpg';
 import { channelGain, readCheckpoint, clearCheckpoint } from '../game/RunState.js';
 
-const props = defineProps({ mainMenuMusicUrl: { type: String, default: null }, firstLevelUrl: { type: String, default: '/game?new=1' } });
+const props = defineProps({ mainMenuMusicUrl: { type: String, default: null }, firstLevelUrl: { type: String, default: '/game' } });
 const checkpoint = ref(readCheckpoint());
 const optionsOpen = ref(false);
 const leaving = ref(false);
@@ -14,7 +14,7 @@ function enter(url) {
     leaving.value = true;
     router.visit(url, { onFinish: () => { leaving.value = false; } });
 }
-function newGame() { clearCheckpoint(); enter(props.firstLevelUrl || '/game?new=1'); }
+function newGame() { clearCheckpoint(); enter(props.firstLevelUrl || '/game'); }
 function continueGame() { if (checkpoint.value) enter(checkpoint.value.url); }
 function openOptions() { optionsOpen.value = true; }
 
@@ -26,7 +26,6 @@ async function exitGame() {
     try {
         const response = await fetch('/quit', {
             method: 'POST',
-            headers: { 'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content },
         });
         exitFailed.value = response.status !== 204;
     } catch {

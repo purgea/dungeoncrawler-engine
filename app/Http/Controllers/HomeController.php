@@ -16,7 +16,7 @@ class HomeController extends Controller
             // Use the level resolver route instead of baking a level slug into the
             // menu. This keeps New Journey working when the first chapter slug
             // changes or a different world is seeded.
-            'firstLevelUrl' => route('game.start', ['new' => 1], false),
+            'firstLevelUrl' => route('game.start', [], false),
         ]);
     }
 

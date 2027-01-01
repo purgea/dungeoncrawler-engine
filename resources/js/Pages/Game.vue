@@ -25,7 +25,7 @@ function nextLevel() {
 }
 function home() { active.value = false; router.visit('/'); }
 onMounted(() => {
-    // Replace ?new=1 and unseeded links so refresh always restores this run.
+    // Replace unseeded links so refresh always restores this run.
     if (levelUrl.value && window.location.pathname + window.location.search !== levelUrl.value) {
         router.replace({ url: levelUrl.value, preserveState: true, preserveScroll: true });
     }
