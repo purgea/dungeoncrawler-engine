@@ -77,8 +77,17 @@ function resizeCanvasToViewport() {
     app.value.resizeCanvas(width, height);
     // PlayCanvas clamps maxPixelRatio to the browser DPR. Set the backing
     // resolution explicitly so Quality can exceed 1x on DPR-1 displays.
+    const { fullscreen, fullResolution } = settings.value;
     const ratio = graphicsPixelRatio();
-    app.value.graphicsDevice.setResolution(Math.max(1, Math.floor(width * ratio)), Math.max(1, Math.floor(height * ratio)));
+    let baseWidth = width, baseHeight = height;
+    if (fullscreen) {
+        const dpr = window.devicePixelRatio || 1;
+        [baseWidth, baseHeight] = fullResolution === 'native'
+            ? [width * dpr, height * dpr] : fullResolution.split('x').map(Number);
+    }
+    const device = app.value.graphicsDevice;
+    device.canvas.style.objectFit = fullscreen ? 'contain' : 'fill';
+    device.setResolution(Math.max(1, Math.floor(baseWidth * ratio)), Math.max(1, Math.floor(baseHeight * ratio)));
 }
 function onPlayerPointerDown(event) {
     if (event.button !== pc.MOUSEBUTTON_LEFT || status.value !== 'playing') return;

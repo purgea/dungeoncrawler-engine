@@ -1,23 +1,36 @@
-export const windowSizes = [
-    '1024x576', '1152x648', '1280x720', '1280x800', '1366x768',
-    '1440x900', '1600x900', '1920x1080', '1920x1200', '2560x1440', '3840x2160',
-];
+export function validSize(value) {
+    return typeof value === 'string' && /^\d{3,5}x\d{3,5}$/.test(value)
+        && value.split('x').every(n => Number(n) >= 480 && Number(n) <= 32768);
+}
 
-export function restoreWindowSize(window, screen, resolution) {
+export function fits(size, area, frame = { width: 0, height: 0 }) {
+    if (!validSize(size)) return false;
+    const [width, height] = size.split('x').map(Number);
+    return width + frame.width <= area.width && height + frame.height <= area.height;
+}
+
+export function restoreWindowSize(window, screen, resolution, target) {
     if (window.isDestroyed() || window.isFullScreen()) return;
-    if (!windowSizes.includes(resolution)) {
+    const current = screen.getDisplayMatching(window.getBounds());
+    const area = (target ?? current).workArea;
+    const moving = target && target.id !== current.id;
+    if (!validSize(resolution) && !moving) {
         window.maximize();
         return;
     }
     if (window.isMaximized()) {
-        window.once('unmaximize', () => restoreWindowSize(window, screen, resolution));
+        window.once('unmaximize', () => restoreWindowSize(window, screen, resolution, target));
         window.unmaximize();
         return;
     }
 
     const bounds = window.getBounds();
     const content = window.getContentBounds();
-    const area = screen.getDisplayMatching(bounds).workArea;
+    if (moving && !validSize(resolution)) {
+        window.setBounds({ x: area.x, y: area.y, width: Math.floor(area.width * 0.9), height: Math.floor(area.height * 0.9) });
+        window.maximize();
+        return;
+    }
     const [width, height] = resolution.split('x').map(Number);
     // The picker specifies the game viewport, excluding the title bar and frame.
     const outerWidth = width + bounds.width - content.width;

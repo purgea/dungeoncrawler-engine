@@ -1,4 +1,4 @@
-import { windowSizes } from '../../../nativephp/electron/src/main/windowSize.js';
+import { validSize } from '../../../nativephp/electron/src/main/windowSize.js';
 
 const KEY = 'ashen-realms.run.v1';
 const SETTINGS_KEY = 'ashen-realms.settings.v1';
@@ -38,7 +38,10 @@ export function normalizeSettings(source = {}) {
     if (keys.every(bindable) && new Set(keys).size === keys.length) {
         for (const key in defaultKeys) result.keys[key] = source.keys[key];
     }
-    result.resolution = windowSizes.includes(source?.resolution) ? source.resolution : 'maximized';
+    result.resolution = validSize(source?.resolution) ? source.resolution : 'maximized';
+    result.monitor = typeof source?.monitor === 'string' ? source.monitor : '';
+    result.fullResolution = validSize(source?.fullResolution) ? source.fullResolution : 'native';
+    result.refreshRate = bounded(source?.refreshRate, 0, 0, 2000);
     result.graphics = {
         quality: GRAPHICS_QUALITY_OPTIONS.find(item => item.id === source?.graphics?.quality)?.id ?? 'balanced',
         antialias: source?.graphics?.antialias === true,
